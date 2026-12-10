@@ -8,6 +8,8 @@ import {
   View,
 } from 'react-native';
 import { THEME } from '../config';
+import { glass } from '../components/glass';
+import { experimentResults } from '../services/experimentResults';
 import { ClimateAnomalyResponse, ModelComparisonResponse } from '../types/weather';
 
 interface InsightsScreenProps {
@@ -35,6 +37,46 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
         <RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor={THEME.primary} />
       }
     >
+      <View style={styles.card}>
+        <Text style={styles.title}>Mô hình dự báo bổ sung · Hà Nội</Text>
+        <Text style={styles.sub}>Hồi cứu ERA5 tháng 1–11/2026 · 191.808 cặp mốc và hạn dự báo</Text>
+        {([
+          ['Tốc độ gió', 'wind_speed_ms', 'm/s'],
+          ['Gió giật', 'wind_gusts_ms', 'm/s'],
+          ['Bức xạ mặt trời', 'shortwave_radiation_wm2', 'W/m²'],
+        ] as const).map(([label, key, unit]) => {
+          const m = experimentResults.hanoi2026[key];
+          const max = Math.max(m.mae, m.daily_persistence_mae, m.month_hour_mean_mae, m.persistence_mae);
+          return <View style={styles.resultGroup} key={key}>
+            <Text style={styles.miniHeading}>{label} · RMSE {m.rmse.toFixed(2)} {unit}</Text>
+            <ResultBar label="LightGBM" value={m.mae} max={max} unit={unit} />
+            <ResultBar label="Cùng giờ hôm trước" value={m.daily_persistence_mae} max={max} unit={unit} alternate />
+            <ResultBar label="Giá trị gần nhất" value={m.persistence_mae} max={max} unit={unit} alternate />
+            <ResultBar label="Trung bình tháng và giờ" value={m.month_hour_mean_mae} max={max} unit={unit} alternate />
+          </View>;
+        })}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.title}>Ablation · Đóng góp của lịch sử mưa</Text>
+        <Text style={styles.sub}>Đánh giá hồi cứu năm 2025 · RainNext24h</Text>
+        {([
+          ['Chỉ lịch sử mưa', 'rain_only'],
+          ['Bỏ đặc trưng mưa', 'without_rain'],
+          ['Đầy đủ đặc trưng', 'all_features'],
+        ] as const).map(([label, key]) => {
+          const m = experimentResults.rain2025[key];
+          return <View style={styles.resultGroup} key={key}>
+            <Text style={styles.miniHeading}>{label}</Text>
+            <ResultBar label="PR-AUC toàn tập" value={m.prAuc} max={1} unit="" />
+            <ResultBar label="Recall sau 24 giờ khô" value={100 * m.dryRecall} max={100} unit="%" alternate />
+          </View>;
+        })}
+        <Text style={styles.miniHeading}>Đặc trưng có gain cao nhất trong mô hình đầy đủ</Text>
+        {experimentResults.fullGain.map(([key, share], index) => (
+          <ResultBar key={key} label={['Mưa 12 giờ trước', 'Số giờ từ lần mưa gần nhất', 'Số điểm trong vùng đang mưa'][index]}
+            value={100 * share} max={100} unit="%" />
+        ))}
+      </View>
       {!anomaly && !comparison ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={THEME.primary} />
@@ -186,19 +228,34 @@ export const InsightsScreen: React.FC<InsightsScreenProps> = ({
   );
 };
 
+function ResultBar({ label, value, max, unit, alternate = false }: {
+  label: string; value: number; max: number; unit: string; alternate?: boolean;
+}) {
+  return <View style={styles.result}>
+    <View style={styles.resultHead}><Text style={styles.sub}>{label}</Text>
+      <Text style={styles.resultValue}>{value.toFixed(unit ? 2 : 4)}{unit ? ' ' + unit : ''}</Text></View>
+    <View style={styles.resultTrack}><View style={[styles.resultFill, {
+      width: `${value / max * 100}%`, backgroundColor: alternate ? THEME.accent : THEME.primary,
+    }]} /></View>
+  </View>;
+}
+
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.bg },
+  container: { flex: 1 },
   content: { padding: 14, paddingBottom: 32 },
   centerBox: { paddingVertical: 48, alignItems: 'center', gap: 10 },
   muted: { color: THEME.textMuted, fontSize: 13 },
   card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 15,
-    borderWidth: 1,
-    borderColor: THEME.border,
     marginBottom: 14,
   },
+  resultGroup: { marginTop: 13, gap: 5 },
+  result: { marginBottom: 5, gap: 3 },
+  resultHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 },
+  resultValue: { color: THEME.text, fontSize: 12, fontWeight: '700' },
+  resultTrack: { height: 6, borderRadius: 5, overflow: 'hidden', backgroundColor: THEME.surfaceAlt },
+  resultFill: { height: 6, borderRadius: 5 },
   title: { color: THEME.text, fontSize: 15.5, fontWeight: '700' },
   sub: { color: THEME.textMuted, fontSize: 11.5, marginTop: 2, marginBottom: 12 },
   anomRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
@@ -247,7 +304,7 @@ const styles = StyleSheet.create({
   },
   highlightBox: {
     marginTop: 6,
-    backgroundColor: '#122B3A',
+    backgroundColor: THEME.surfaceAlt,
     borderLeftWidth: 3,
     borderLeftColor: THEME.success,
     borderRadius: 8,

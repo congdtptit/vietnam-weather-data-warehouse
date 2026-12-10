@@ -6,18 +6,24 @@ export const DEFAULT_API_BASE_URL: string =
   process.env.EXPO_PUBLIC_API_URL ||
   (Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://localhost:8000');
 
+function color(name: string, native: string): string {
+  return Platform.OS === 'web' ? `var(--wl-${name})` : native;
+}
+
 export const THEME = {
-  bg: '#0B1220',
-  surface: '#131F35',
-  surfaceAlt: '#1B2B48',
-  border: '#243759',
-  text: '#F1F5F9',
-  textMuted: '#94A3B8',
-  primary: '#38BDF8',
-  accent: '#818CF8',
-  rain: '#60A5FA',
-  warm: '#FB923C',
-  success: '#34D399',
-  warning: '#FBBF24',
-  danger: '#F87171',
+  bg: color('bg', '#edf0fa'),
+  surface: color('surface', '#f9faff'),
+  surfaceAlt: color('alt', '#edf1fc'),
+  border: color('border', '#c9d3ee'),
+  text: color('text', '#1e293b'),
+  textMuted: color('muted', '#586983'),
+  primary: color('primary', '#126ab5'),
+  accent: color('accent', '#5849ac'),
+  rain: color('rain', '#176ab3'),
+  warm: color('warm', '#a44727'),
+  success: color('success', '#176747'),
+  warning: color('warning', '#835309'),
+  danger: color('danger', '#a02e4a'),
+  hero: color('hero', '#e0e3ff'),
+  shadow: color('shadow', '#23396c22'),
 };

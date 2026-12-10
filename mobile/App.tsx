@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Modal,
+  Platform,
   SafeAreaView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { glass } from './src/components/glass';
 import { StatusBar } from 'expo-status-bar';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,8 +29,9 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { ForecastScreen } from './src/screens/ForecastScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { InsightsScreen } from './src/screens/InsightsScreen';
+import { ActivityScreen } from './src/screens/ActivityScreen';
 
-type TabKey = 'home' | 'forecast' | 'map' | 'insights';
+type TabKey = 'home' | 'forecast' | 'activity' | 'map' | 'insights';
 
 const FALLBACK_LOCATIONS: LocationInfo[] = [
   { location_code: 'HAN', location_name: 'Hà Nội', province: 'Hà Nội', latitude: 21.0285, longitude: 105.8542, elevation_m: 12 },
@@ -40,6 +45,30 @@ const FALLBACK_LOCATIONS: LocationInfo[] = [
 ];
 
 export default function App() {
+  const { width } = useWindowDimensions();
+  const wide = width >= 800;
+  const web = Platform.OS === 'web';
+  const [dark, setDark] = useState(false);
+  const [locationOpen, setLocationOpen] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [profileOpenKey, setProfileOpenKey] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    void AsyncStorage.getItem('weather.life.appearance.v1').then(value => {
+      const savedDark = value === 'dark';
+      document.documentElement.dataset.weatherTheme = savedDark ? 'dark' : 'light';
+      setDark(savedDark);
+    }).catch(() => {});
+  }, []);
+
+  function changeAppearance() {
+    const next = !dark;
+    document.documentElement.dataset.weatherTheme = next ? 'dark' : 'light';
+    setDark(next);
+    void AsyncStorage.setItem('weather.life.appearance.v1', next ? 'dark' : 'light').catch(() => {});
+  }
+
   const [tab, setTab] = useState<TabKey>('home');
   const [apiUrl, setApiUrl] = useState<string>(DEFAULT_API_BASE_URL);
   const [draftUrl, setDraftUrl] = useState<string>(DEFAULT_API_BASE_URL);
@@ -112,38 +141,56 @@ export default function App() {
     }
   };
 
-  return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar style="light" />
+  const selected = locations.find(location => location.location_code === selectedCode);
+  const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  const matching = locations.filter(location =>
+    normalize(location.location_name + ' ' + location.province + ' ' + location.location_code).includes(normalize(locationQuery.trim()))
+  );
+  const navigation = (
+    <View accessibilityRole="tablist" accessibilityLabel="Điều hướng ứng dụng" style={[styles.tabBar, wide && styles.topTabs]}>
+      <TabButton active={tab === 'home'} icon="grid-outline" label="Tổng quan" onPress={() => setTab('home')} />
+      <TabButton active={tab === 'forecast'} icon="analytics-outline" label="Chi tiết 24h" onPress={() => setTab('forecast')} />
+      <TabButton active={tab === 'activity'} icon="calendar-outline" label="Kế hoạch" onPress={() => setTab('activity')} />
+      <TabButton active={tab === 'map'} icon="map-outline" label="Miền Bắc" onPress={() => setTab('map')} />
+      <TabButton active={tab === 'insights'} icon="layers-outline" label="DW & AI" onPress={() => setTab('insights')} />
+    </View>
+  );
 
-      {/* App Header */}
-      <View style={styles.topBar}>
-        <View>
-          <Text style={styles.brand}>Thời Tiết Miền Bắc AI</Text>
-          <Text style={styles.brandSub}>Time-Series 24h · PostgreSQL DW</Text>
+  return (
+    <SafeAreaView style={[styles.root, web && styles.webRoot]}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
+      <View style={[styles.frame, web && styles.webFrame]}>
+        <View style={styles.topBar}>
+          <View style={styles.brandGroup}>
+            <View style={styles.brandMark}><Ionicons name="partly-sunny-outline" size={23} color={THEME.accent} /></View>
+            <Text style={styles.brand}>Weather Life AI</Text>
+          </View>
+          {wide && (
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Tìm địa điểm" style={styles.searchButton}
+              onPress={() => { setLocationQuery(''); setLocationOpen(true); }}>
+              <Ionicons name="search-outline" size={17} color={THEME.primary} />
+              <Text style={styles.searchName}>{selected?.location_name ?? selectedCode}</Text>
+              <Ionicons name="chevron-down-outline" size={15} color={THEME.textMuted} />
+            </TouchableOpacity>
+          )}
+          <View style={styles.headerActions}>
+            {!wide && <IconButton label="Tìm địa điểm" icon="search-outline" onPress={() => { setLocationQuery(''); setLocationOpen(true); }} />}
+            <IconButton label="Dùng vị trí hiện tại" icon="locate-outline" onPress={() => void handleLocateGps()} disabled={locatingGps} />
+            {web && <IconButton label={dark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'} icon={dark ? 'sunny-outline' : 'moon-outline'} onPress={changeAppearance} />}
+            <IconButton label="Cài đặt" icon="settings-outline" onPress={() => { setDraftUrl(apiUrl); setSettingsOpen(true); }} />
+            <IconButton label="Hồ sơ cá nhân" icon="person-outline" onPress={() => { setProfileOpenKey(key => key + 1); setTab('activity'); }} />
+          </View>
         </View>
-        <TouchableOpacity
-          style={styles.gearBtn}
-          onPress={() => {
-            setDraftUrl(apiUrl);
-            setSettingsOpen(true);
-          }}
-        >
-          <Ionicons name="settings-outline" size={20} color={THEME.text} />
-        </TouchableOpacity>
-      </View>
+        {wide && navigation}
 
       {/* Main Content */}
       <View style={{ flex: 1 }}>
         {tab === 'home' && (
           <HomeScreen
-            locations={locations}
-            selectedCode={selectedCode}
-            onSelectLocation={setSelectedCode}
-            onLocateGps={handleLocateGps}
-            locatingGps={locatingGps}
-            weather={weather}
-            hourly={hourly}
+            weather={weather?.location.location_code === selectedCode ? weather : null}
+            hourly={hourly?.location.location_code === selectedCode ? hourly : null}
+            onOpenPlan={() => setTab('activity')}
+            onOpenForecast={() => setTab('forecast')}
             loading={loading}
             error={error}
             onRefresh={() => void loadAll(selectedCode, true)}
@@ -155,6 +202,10 @@ export default function App() {
             loading={loading}
             onRefresh={() => void loadAll(selectedCode, true)}
           />
+        )}
+        {tab === 'activity' && (
+          <ActivityScreen forecast={hourly?.location.location_code === selectedCode ? hourly : null}
+            profileOpenKey={profileOpenKey} onProfileOpened={() => setProfileOpenKey(0)} />
         )}
         {tab === 'map' && (
           <MapScreen
@@ -178,33 +229,28 @@ export default function App() {
         )}
       </View>
 
-      {/* Bottom Tab Bar */}
-      <View style={styles.tabBar}>
-        <TabButton
-          active={tab === 'home'}
-          icon="partly-sunny"
-          label="Tổng quan"
-          onPress={() => setTab('home')}
-        />
-        <TabButton
-          active={tab === 'forecast'}
-          icon="analytics"
-          label="Chi tiết 24h"
-          onPress={() => setTab('forecast')}
-        />
-        <TabButton
-          active={tab === 'map'}
-          icon="map"
-          label="Miền Bắc"
-          onPress={() => setTab('map')}
-        />
-        <TabButton
-          active={tab === 'insights'}
-          icon="stats-chart"
-          label="DW & AI"
-          onPress={() => setTab('insights')}
-        />
+        {!wide && navigation}
       </View>
+      <Modal visible={locationOpen} transparent animationType="fade" onRequestClose={() => setLocationOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Chọn địa điểm</Text>
+            <TextInput accessibilityLabel="Tên địa điểm" style={styles.input} value={locationQuery}
+              onChangeText={setLocationQuery} placeholder="Tìm tỉnh, thành phố" placeholderTextColor={THEME.textMuted} />
+            {matching.map(location => (
+              <TouchableOpacity key={location.location_code} accessibilityRole="button" style={styles.locationOption}
+                onPress={() => { setSelectedCode(location.location_code); setLocationOpen(false); }}>
+                <Text style={styles.searchName}>{location.location_name}</Text>
+                {location.location_code === selectedCode && <Ionicons name="checkmark" size={17} color={THEME.primary} />}
+              </TouchableOpacity>
+            ))}
+            {!matching.length && <Text style={styles.modalHint}>Địa điểm này chưa có trong phạm vi dự báo.</Text>}
+            <TouchableOpacity accessibilityRole="button" style={styles.locationOption} onPress={() => setLocationOpen(false)}>
+              <Text style={styles.searchName}>Đóng</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* API Endpoint Modal (convenient for Expo Go LAN demo) */}
       <Modal visible={settingsOpen} transparent animationType="fade">
@@ -238,7 +284,7 @@ export default function App() {
                   setSettingsOpen(false);
                 }}
               >
-                <Text style={[styles.modalBtnText, { color: '#0B1220' }]}>Lưu & Tải lại</Text>
+                <Text style={[styles.modalBtnText, { color: THEME.bg }]}>Lưu & Tải lại</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -254,7 +300,13 @@ const TabButton: React.FC<{
   label: string;
   onPress: () => void;
 }> = ({ active, icon, label, onPress }) => (
-  <TouchableOpacity style={styles.tabBtn} onPress={onPress}>
+  <TouchableOpacity
+    accessibilityRole="tab"
+    accessibilityLabel={label}
+    accessibilityState={{ selected: active }}
+    style={styles.tabBtn}
+    onPress={onPress}
+  >
     <Ionicons name={icon} size={21} color={active ? THEME.primary : THEME.textMuted} />
     <Text style={[styles.tabLabel, active && { color: THEME.primary, fontWeight: '700' }]}>
       {label}
@@ -262,63 +314,50 @@ const TabButton: React.FC<{
   </TouchableOpacity>
 );
 
+function IconButton({ label, icon, onPress, disabled }: {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} style={styles.iconButton}
+    onPress={onPress} disabled={disabled}>
+    <Ionicons name={icon} size={18} color={THEME.primary} />
+  </TouchableOpacity>;
+}
+
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: THEME.bg },
+  webRoot: { backgroundColor: 'transparent' },
+  frame: { flex: 1 },
+  webFrame: { alignSelf: 'center', width: '100%', maxWidth: 1360 },
   topBar: {
+    ...glass,
+    marginHorizontal: 14,
+    marginTop: 12,
+    padding: 10,
+    gap: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.border,
-    backgroundColor: THEME.surface,
   },
-  brand: { color: THEME.text, fontSize: 17, fontWeight: '800' },
-  brandSub: { color: THEME.textMuted, fontSize: 11.5 },
-  gearBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: THEME.surfaceAlt,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: THEME.surface,
-    borderTopWidth: 1,
-    borderTopColor: THEME.border,
-    paddingVertical: 8,
-  },
+  brandGroup: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0, flexShrink: 1 },
+  brandMark: { height: 36, width: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: THEME.hero, borderRadius: 12 },
+  brand: { color: THEME.text, fontSize: 15, fontWeight: '800', flexShrink: 1 },
+  searchButton: { minWidth: 215, paddingHorizontal: 12, gap: 10, alignItems: 'center', flexDirection: 'row', borderRadius: 15, minHeight: 42, backgroundColor: THEME.surfaceAlt },
+  searchName: { color: THEME.text, fontSize: 13, fontWeight: '600', flex: 1 },
+  headerActions: { flexDirection: 'row', gap: 2, alignItems: 'center' },
+  iconButton: { width: 32, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tabBar: { ...glass, flexDirection: 'row', marginHorizontal: 14, marginBottom: 9, paddingHorizontal: 4, paddingVertical: 4, minHeight: 56 },
+  topTabs: { marginTop: 9, marginBottom: 0, alignSelf: 'center', width: '62%', minHeight: 49 },
   tabBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { color: THEME.textMuted, fontSize: 11 },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: THEME.border,
-  },
-  modalTitle: { color: THEME.text, fontSize: 16, fontWeight: '700', marginBottom: 6 },
-  modalHint: { color: THEME.textMuted, fontSize: 12.5, lineHeight: 18, marginBottom: 12 },
-  input: {
-    backgroundColor: THEME.surfaceAlt,
-    color: THEME.text,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    marginBottom: 14,
-  },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(28, 37, 69, .35)', justifyContent: 'center', padding: 20 },
+  modalCard: { ...glass, alignSelf: 'center', width: '100%', maxWidth: 480, padding: 18 },
+  modalTitle: { color: THEME.text, fontSize: 16, fontWeight: '700', marginBottom: 8 },
+  modalHint: { color: THEME.textMuted, fontSize: 13, lineHeight: 19, marginBottom: 12 },
+  input: { backgroundColor: THEME.surfaceAlt, color: THEME.text, borderWidth: 1, borderColor: THEME.border, borderRadius: 12, padding: 11, fontSize: 14, marginBottom: 10 },
+  locationOption: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, minHeight: 39, borderBottomWidth: 1, borderBottomColor: THEME.border },
   modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
   modalBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 },
   modalBtnText: { color: THEME.text, fontWeight: '700', fontSize: 13 },

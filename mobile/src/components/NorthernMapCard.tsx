@@ -1,7 +1,8 @@
 import React from 'react';
-import { Dimensions, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from 'react-native-svg';
 import { THEME } from '../config';
+import { glass } from './glass';
 import { NorthernMapPoint } from '../types/weather';
 
 interface NorthernMapCardProps {
@@ -22,7 +23,9 @@ export const NorthernMapCard: React.FC<NorthernMapCardProps> = ({
   selectedCode,
   onSelect,
 }) => {
-  const width = Math.min(Dimensions.get('window').width - 48, 520);
+  const { width: viewportWidth } = useWindowDimensions();
+  const width = Math.min(viewportWidth - 48, 520);
+  const wideWeb = Platform.OS === 'web' && viewportWidth >= 960;
   const height = 280;
   // Bounding box for Northern Vietnam 8 stations
   const minLon = 103.4;
@@ -36,10 +39,10 @@ export const NorthernMapCard: React.FC<NorthernMapCardProps> = ({
 
   return (
     <View style={styles.card}>
-      <Text style={styles.title}>Bản đồ 8 điểm quan trắc miền Bắc (Real-time)</Text>
+      <Text style={styles.title}>Bản đồ thời tiết tại 8 điểm miền Bắc</Text>
       <Text style={styles.sub}>Chạm vào điểm bất kỳ để xem dự báo chi tiết</Text>
 
-      <Svg width={width} height={height}>
+      <Svg width={width} height={height} style={wideWeb ? styles.centered : undefined}>
         <Rect
           x={0}
           y={0}
@@ -87,7 +90,8 @@ export const NorthernMapCard: React.FC<NorthernMapCardProps> = ({
                   cx={cx}
                   cy={cy}
                   r={19}
-                  fill={`${color}33`}
+                  fill={color}
+                  fillOpacity={0.2}
                   stroke={THEME.text}
                   strokeWidth={1.5}
                 />
@@ -122,12 +126,10 @@ export const NorthernMapCard: React.FC<NorthernMapCardProps> = ({
 };
 
 const styles = StyleSheet.create({
+  centered: { alignSelf: 'center' },
   card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.border,
     marginBottom: 14,
   },
   title: {

@@ -120,6 +120,27 @@ DAG `weather_system_healthcheck_dag` kiểm tra kết nối; DAG `open_meteo_ing
 
 Các hạn chế về báo lỗi của service init và ingestion được ghi trong [progress](docs/progress.md). Cần xem trạng thái/log thực tế khi khởi động; thông báo init thành công chưa đủ để kết luận mọi bước đã chạy đúng.
 
+## Kế hoạch cá nhân theo thời tiết
+
+Trong app Expo, chọn **Kế hoạch** để đặt giờ đi và về, phương tiện, mức nhiệt ưa thích và thời lượng chạy bộ hoặc phơi đồ. App xếp các khung giờ trong 24 giờ dự báo, tính đến lịch bận và hiển thị số liệu giải thích từng gợi ý. Hồ sơ và phản hồi được lưu trên thiết bị.
+
+Ba dự báo bổ sung tại Hà Nội là gió 10 m, gió giật 10 m và bức xạ sóng ngắn. Dùng môi trường Python hiện có của FastAPI với LightGBM, rồi chạy từ thư mục gốc:
+
+```sh
+python -m scripts.train_activity_weather
+python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+```
+
+Trong một terminal khác, chạy:
+
+```sh
+cd mobile
+npm ci
+npm run web
+```
+
+Mô hình, dữ liệu đầu vào đã tải và báo cáo thực nghiệm nằm trong `outputs/activity_weather/`. FastAPI cần thêm các artifact RainNext24h và Hourly 24h đã có của nhánh dự báo. Các điểm khảo sát còn lại dùng dự báo mưa, nhiệt độ và độ ẩm để xếp lịch. App dùng quy tắc để cá nhân hóa, còn phản hồi được lưu cho thí nghiệm học sở thích sau này.
+
 ## Lệnh thường dùng
 
 | Lệnh | Mục đích |

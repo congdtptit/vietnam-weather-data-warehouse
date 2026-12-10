@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { THEME } from '../config';
+import { glass } from '../components/glass';
 import { NorthernMapCard } from '../components/NorthernMapCard';
 import { NorthernMapPoint, NorthernMapResponse } from '../types/weather';
 
@@ -99,16 +100,13 @@ export const MapScreen: React.FC<MapScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.bg },
+  container: { flex: 1 },
   content: { padding: 14, paddingBottom: 32 },
   centerBox: { paddingVertical: 48, alignItems: 'center', gap: 10 },
   muted: { color: THEME.textMuted, fontSize: 13 },
   listCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.border,
   },
   title: { color: THEME.text, fontSize: 15, fontWeight: '700' },
   sub: { color: THEME.textMuted, fontSize: 11.5, marginTop: 2, marginBottom: 10 },

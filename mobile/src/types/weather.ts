@@ -59,6 +59,9 @@ export interface HourlyPoint {
   humidity_percent: number;
   rain_probability: number;
   precipitation_mm: number;
+  wind_speed_ms?: number;
+  wind_gusts_ms?: number;
+  shortwave_radiation_wm2?: number;
   nwp_temperature_c: number | null;
   nwp_humidity_percent: number | null;
   nwp_precipitation_mm: number | null;
@@ -72,6 +75,7 @@ export interface HourlyForecastResponse {
   origin_utc: string;
   origin_local: string;
   horizons: HourlyPoint[];
+  activity_weather_model?: { name: string; version: string; input_source: string } | null;
 }
 
 export interface NorthernMapPoint extends LocationInfo {

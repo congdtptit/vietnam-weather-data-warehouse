@@ -17,6 +17,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.config import CANONICAL_POINTS
+from api.services.activity_weather import extend_hourly_forecast
 from api.services.dw_analytics import get_climate_anomaly, get_model_comparison, list_dw_locations
 from api.services.inference import (
     LOCAL_OFFSET,
@@ -174,6 +175,9 @@ def get_hourly_forecast(
     bundle = _run_regional_inference(force_refresh=refresh)
     series = engine.format_hourly_series(bundle["hourly"], bundle["nwp_future"], code)
     origin_ts = pd.Timestamp(bundle["origin_utc"])
+    activity_model = extend_hourly_forecast(
+        series, bundle["history"], origin_ts, code, bundle["data_mode"]
+    )
     return {
         "location": {**CANONICAL_POINTS[code], "nearest_distance_km": dist_km},
         "model_name": "LightGBM_Hourly_24h",
@@ -182,6 +186,7 @@ def get_hourly_forecast(
         "origin_utc": origin_ts.isoformat(),
         "origin_local": (origin_ts + LOCAL_OFFSET).strftime("%Y-%m-%d %H:%M"),
         "horizons": series,
+        "activity_weather_model": activity_model,
     }
 
 

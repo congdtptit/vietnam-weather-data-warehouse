@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import time
 from datetime import datetime, timezone
+from threading import Lock
 from typing import Any
 
 import pandas as pd
@@ -25,6 +26,8 @@ HOURLY_VARS = [
     "precipitation",
     "cloud_cover",
     "wind_speed_10m",
+    "wind_gusts_10m",
+    "shortwave_radiation",
     "wind_direction_10m",
     "weather_code",
 ]
@@ -84,24 +87,31 @@ class RealtimeWeatherFetcher:
         self.ttl_seconds = ttl_seconds
         self._cache_ts: float = 0.0
         self._cache_payload: dict[str, Any] | None = None
+        self._fetch_lock = Lock()
 
     def get_regional_snapshot(self, force_refresh: bool = False) -> dict[str, Any]:
-        now_mono = time.monotonic()
-        if (
-            not force_refresh
-            and self._cache_payload is not None
-            and (now_mono - self._cache_ts) < self.ttl_seconds
-        ):
-            return self._cache_payload
+        requested_at = time.monotonic()
+        with self._fetch_lock:
+            cached = self._cache_payload
+            if cached is not None:
+                ttl = (
+                    min(self.ttl_seconds, 30)
+                    if cached["data_mode"] == "dw_offline_fallback"
+                    else self.ttl_seconds
+                )
+                if time.monotonic() - self._cache_ts < ttl and (
+                    not force_refresh or self._cache_ts >= requested_at
+                ):
+                    return cached
 
-        try:
-            payload = self._fetch_from_open_meteo()
-        except Exception as exc:
-            payload = self._fallback_from_dw(error_note=str(exc))
+            try:
+                payload = self._fetch_from_open_meteo()
+            except Exception as exc:
+                payload = self._fallback_from_dw(error_note=str(exc))
 
-        self._cache_payload = payload
-        self._cache_ts = now_mono
-        return payload
+            self._cache_payload = payload
+            self._cache_ts = time.monotonic()
+            return payload
 
     def _fetch_from_open_meteo(self) -> dict[str, Any]:
         codes = sorted(CANONICAL_POINTS)
@@ -116,7 +126,7 @@ class RealtimeWeatherFetcher:
             "timezone": "UTC",
             "wind_speed_unit": "ms",
         }
-        resp = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=15)
+        resp = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=(3, 9))
         resp.raise_for_status()
         raw = resp.json()
         items = raw if isinstance(raw, list) else [raw]
@@ -139,6 +149,12 @@ class RealtimeWeatherFetcher:
                     "precipitation_mm": pd.to_numeric(h["precipitation"], errors="coerce"),
                     "cloud_cover_percent": pd.to_numeric(h["cloud_cover"], errors="coerce"),
                     "wind_speed_ms": pd.to_numeric(h["wind_speed_10m"], errors="coerce"),
+                    "wind_gusts_ms": pd.to_numeric(
+                        h.get("wind_gusts_10m", float("nan")), errors="coerce"
+                    ),
+                    "shortwave_radiation_wm2": pd.to_numeric(
+                        h.get("shortwave_radiation", float("nan")), errors="coerce"
+                    ),
                     "wind_direction_deg": pd.to_numeric(h["wind_direction_10m"], errors="coerce"),
                     "weather_code": pd.to_numeric(h["weather_code"], errors="coerce"),
                 }

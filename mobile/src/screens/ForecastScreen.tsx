@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { THEME } from '../config';
 import { HourlyChart } from '../components/HourlyChart';
+import { glass } from '../components/glass';
 import { HourlyForecastResponse } from '../types/weather';
 
 interface ForecastScreenProps {
@@ -86,6 +87,12 @@ export const ForecastScreen: React.FC<ForecastScreenProps> = ({
             showNwp={showNwp}
             color={THEME.primary}
           />
+          <HourlyChart title="Lượng mưa theo từng giờ" unit="mm" data={hourly.horizons}
+            metric="precipitation_mm" showNwp={showNwp} />
+          <HourlyChart title="Tốc độ gió" unit="m/s" data={hourly.horizons} metric="wind_speed_ms" showNwp={false} />
+          <HourlyChart title="Gió giật" unit="m/s" data={hourly.horizons} metric="wind_gusts_ms" showNwp={false} />
+          <HourlyChart title="Bức xạ mặt trời" unit="W/m²" data={hourly.horizons}
+            metric="shortwave_radiation_wm2" color={THEME.warm} showNwp={false} />
 
           {/* Detailed 24-hour table */}
           <View style={styles.tableCard}>
@@ -118,18 +125,15 @@ export const ForecastScreen: React.FC<ForecastScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: THEME.bg },
+  container: { flex: 1 },
   content: { padding: 14, paddingBottom: 32 },
   centerBox: { paddingVertical: 48, alignItems: 'center', gap: 10 },
   muted: { color: THEME.textMuted, fontSize: 13 },
   headerCard: {
+    ...glass,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: THEME.surface,
-    borderRadius: 14,
     padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.border,
     marginBottom: 14,
     gap: 10,
   },
@@ -138,11 +142,8 @@ const styles = StyleSheet.create({
   switchRow: { alignItems: 'center' },
   switchLabel: { color: THEME.textMuted, fontSize: 10.5, marginBottom: 2 },
   tableCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.border,
   },
   tableTitle: { color: THEME.text, fontSize: 15, fontWeight: '700', marginBottom: 10 },
   tableHeader: {
@@ -155,7 +156,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     paddingVertical: 7,
     borderBottomWidth: 1,
-    borderBottomColor: `${THEME.border}66`,
+    borderBottomColor: THEME.border,
   },
   colH: { flex: 0.75, color: THEME.textMuted, fontSize: 11.5, fontWeight: '700' },
   colVal: { flex: 0.75, color: THEME.text, fontSize: 12.5 },

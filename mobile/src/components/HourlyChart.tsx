@@ -1,16 +1,19 @@
-import React from 'react';
-import { Dimensions, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { THEME } from '../config';
 import { HourlyPoint } from '../types/weather';
+import { glass } from './glass';
 
 interface HourlyChartProps {
   title: string;
   unit: string;
   data: HourlyPoint[];
-  metric: 'temperature_c' | 'humidity_percent' | 'rain_probability';
+  metric: 'temperature_c' | 'humidity_percent' | 'rain_probability' | 'precipitation_mm' |
+    'wind_speed_ms' | 'wind_gusts_ms' | 'shortwave_radiation_wm2';
   showNwp?: boolean;
   color?: string;
+  embedded?: boolean;
 }
 
 export const HourlyChart: React.FC<HourlyChartProps> = ({
@@ -20,10 +23,15 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
   metric,
   showNwp = true,
   color = THEME.primary,
+  embedded = false,
 }) => {
+  const { width: viewportWidth } = useWindowDimensions();
+  const [contentWidth, setContentWidth] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
   if (!data.length) return null;
 
-  const width = Math.min(Dimensions.get('window').width - 48, 520);
+  const width = Math.max(110, Math.min(contentWidth ?? viewportWidth - 58, embedded ? 640 : 1060));
+  const wideWeb = Platform.OS === 'web' && viewportWidth >= 960;
   const height = 190;
   const padL = 36;
   const padR = 14;
@@ -33,19 +41,22 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
   const plotH = height - padT - padB;
 
   const values = data.map((d) =>
-    metric === 'rain_probability' ? d.rain_probability * 100 : d[metric]
+    metric === 'rain_probability' ? d.rain_probability * 100 : d[metric] ?? null
   );
   const nwpValues =
-    showNwp && metric !== 'rain_probability'
+    showNwp && (metric === 'temperature_c' || metric === 'humidity_percent' || metric === 'precipitation_mm')
       ? data.map((d) =>
-          metric === 'temperature_c' ? d.nwp_temperature_c : d.nwp_humidity_percent
+          metric === 'temperature_c' ? d.nwp_temperature_c :
+            metric === 'humidity_percent' ? d.nwp_humidity_percent : d.nwp_precipitation_mm
         )
       : [];
 
   const allNums = [
     ...values,
     ...nwpValues.filter((v): v is number => v !== null && v !== undefined),
-  ];
+  ].filter((v): v is number => v !== null && Number.isFinite(v));
+  if (!allNums.length) return <View style={styles.card}><Text style={styles.title}>{title}</Text>
+    <Text style={styles.legendText}>Chưa có dữ liệu cho địa điểm này.</Text></View>;
   const minVal =
     metric === 'rain_probability'
       ? 0
@@ -62,10 +73,15 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
 
   const buildPath = (series: Array<number | null>) => {
     let dStr = '';
+    let contiguous = false;
     series.forEach((v, idx) => {
-      if (v === null || v === undefined) return;
-      const cmd = dStr === '' ? 'M' : 'L';
+      if (v === null || v === undefined) {
+        contiguous = false;
+        return;
+      }
+      const cmd = contiguous ? 'L' : 'M';
       dStr += `${cmd}${xAt(idx).toFixed(1)},${yAt(v).toFixed(1)} `;
+      contiguous = true;
     });
     return dStr.trim();
   };
@@ -75,14 +91,14 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
   const yTicks = [minVal, Math.round((minVal + maxVal) / 2), maxVal];
 
   return (
-    <View style={styles.card}>
+    <View style={embedded ? undefined : styles.card}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>
           {title} ({unit})
         </Text>
         <View style={styles.legendRow}>
           <View style={[styles.dot, { backgroundColor: color }]} />
-          <Text style={styles.legendText}>Time-Series AI</Text>
+          <Text style={styles.legendText}>Dự báo AI</Text>
           {nwpPath !== '' && (
             <>
               <View style={[styles.dot, { backgroundColor: THEME.textMuted, marginLeft: 10 }]} />
@@ -92,7 +108,8 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
         </View>
       </View>
 
-      <Svg width={width} height={height}>
+      <View onLayout={event => setContentWidth(event.nativeEvent.layout.width)}>
+      <Svg width={width} height={height} style={wideWeb ? styles.centered : undefined}>
         {yTicks.map((tick, idx) => {
           const y = yAt(tick);
           return (
@@ -121,6 +138,7 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
 
         {metric === 'rain_probability' ? (
           values.map((v, idx) => {
+            if (v === null) return null;
             const barW = Math.max(5, plotW / data.length - 3);
             const x = xAt(idx) - barW / 2;
             const y = yAt(v);
@@ -152,8 +170,8 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
             )}
             <Path d={mainPath} stroke={color} strokeWidth={2.6} fill="none" />
             {values.map((v, idx) =>
-              idx % 3 === 0 || idx === values.length - 1 ? (
-                <Circle key={idx} cx={xAt(idx)} cy={yAt(v)} r={3.2} fill={color} />
+              v !== null && (idx % 3 === 0 || idx === values.length - 1 || idx === selected) ? (
+                <Circle key={idx} cx={xAt(idx)} cy={yAt(v)} r={idx === selected ? 5 : 3.2} fill={color} />
               ) : null
             )}
           </>
@@ -173,18 +191,24 @@ export const HourlyChart: React.FC<HourlyChartProps> = ({
             </SvgText>
           ) : null
         )}
+        {values.map((value, idx) => value === null ? null : (
+          <Rect key={'inspect-' + idx} x={xAt(idx) - 7} y={0} width={14} height={height - 20}
+            fill="transparent" onPress={() => setSelected(idx)} />
+        ))}
       </Svg>
+      </View>
+      {selected !== null && values[selected] != null && <Text style={styles.title}>
+        {data[selected].hour_label} · {values[selected]?.toFixed(1)} {unit}
+      </Text>}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  centered: { alignSelf: 'center' },
   card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 14,
-    borderWidth: 1,
-    borderColor: THEME.border,
     marginBottom: 14,
   },
   headerRow: {

@@ -1,0 +1,49 @@
+@import url("/fonts/inter.css");
+
+:root {
+  color-scheme: light;
+  --wl-bg: #edf0fa;
+  --wl-surface: rgba(255, 255, 255, .76);
+  --wl-alt: rgba(245, 247, 255, .82);
+  --wl-border: rgba(88, 107, 169, .20);
+  --wl-text: #1e293b;
+  --wl-muted: #586983;
+  --wl-primary: #126ab5;
+  --wl-accent: #5849ac;
+  --wl-rain: #176ab3;
+  --wl-warm: #a44727;
+  --wl-success: #176747;
+  --wl-warning: #835309;
+  --wl-danger: #a02e4a;
+  --wl-hero: #e0e3ff;
+  --wl-shadow: rgba(47, 66, 112, .13);
+  --wl-gradient: radial-gradient(ellipse at 3% 4%, #adc5f5 0%, transparent 59%),
+    radial-gradient(ellipse at 82% 0%, #d8ddf5 0%, transparent 66%),
+    radial-gradient(ellipse at 0% 100%, #c6c1f0 0%, transparent 60%),
+    linear-gradient(140deg, #f2f6ff, #e6ddd4 98%);
+}
+
+:root[data-weather-theme="dark"] {
+  color-scheme: dark;
+  --wl-bg: #122035;
+  --wl-surface: rgba(27, 42, 64, .84);
+  --wl-alt: rgba(40, 57, 84, .88);
+  --wl-border: rgba(182, 199, 239, .20);
+  --wl-text: #eff4ff;
+  --wl-muted: #bbc9e3;
+  --wl-primary: #9cd2ff;
+  --wl-accent: #c0b4ff;
+  --wl-rain: #9cd2ff;
+  --wl-warm: #ffc0a4;
+  --wl-success: #91e3b8;
+  --wl-warning: #ffd18a;
+  --wl-danger: #ffb2c1;
+  --wl-hero: #303958;
+  --wl-shadow: rgba(5, 11, 26, .30);
+  --wl-gradient: radial-gradient(ellipse at 10% 6%, #263e6b 0%, transparent 65%),
+    linear-gradient(140deg, #142135, #271f37 98%);
+}
+
+body { background: var(--wl-gradient) fixed; }
+#root div[dir="auto"]:not([style*="font-family"]) { font-family: "Inter Variable", system-ui, sans-serif; }
+#root :focus-visible { outline: 2px solid var(--wl-primary); outline-offset: 2px; }

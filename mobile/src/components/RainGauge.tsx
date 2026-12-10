@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { THEME } from '../config';
+import { glass } from './glass';
 
 interface RainGaugeProps {
   probabilityPercent: number;
@@ -39,7 +40,7 @@ export const RainGauge: React.FC<RainGaugeProps> = ({
     <View style={styles.card}>
       <View style={styles.headerRow}>
         <Text style={styles.title}>Dự báo mưa 24 giờ tới</Text>
-        <View style={[styles.badge, { backgroundColor: `${color}22`, borderColor: color }]}>
+        <View style={[styles.badge, { backgroundColor: THEME.surfaceAlt, borderColor: color }]}>
           <Text style={[styles.badgeText, { color }]}>{alertLabel}</Text>
         </View>
       </View>
@@ -81,7 +82,7 @@ export const RainGauge: React.FC<RainGaugeProps> = ({
       </View>
 
       <View style={styles.driversBox}>
-        <Text style={styles.driversTitle}>Tín hiệu chuỗi thời gian chính:</Text>
+          <Text style={styles.driversTitle}>Tín hiệu khí tượng đáng chú ý</Text>
         {drivers.map((d, idx) => (
           <Text key={idx} style={styles.driverItem}>
             • {d}
@@ -94,11 +95,8 @@ export const RainGauge: React.FC<RainGaugeProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: THEME.surface,
-    borderRadius: 16,
+    ...glass,
     padding: 16,
-    borderWidth: 1,
-    borderColor: THEME.border,
     marginBottom: 14,
   },
   headerRow: {
