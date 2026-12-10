@@ -79,6 +79,12 @@ data/gold/*
 # Local analysis artifacts (diagrams, review reports); shared outside the repository
 outputs/
 
+# React Native / Expo mobile app build caches and dependencies
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints
 */.ipynb_checkpoints/*
