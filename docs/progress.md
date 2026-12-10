@@ -1597,3 +1597,10 @@ Proposed order: fix init/ingestion failure status with failure tests → resolve
 - Checks: TypeScript and `git diff --check` passed. Playwright with Chrome exercised the live localhost page at 1440×900, 1920×1080, 390×844, and additionally 768×1024. The checks covered font and weather asset loading, horizontal overflow, location search, theme switching, interactive chart inspection, the five screens, and persistent plan preferences and feedback on desktop and mobile-sized web.
 - Data and limits: existing FastAPI responses and unchanged model and report artifacts. Charts mark unsupported variables as unavailable. Hourly weather icons summarize the available rain and local hour data. Theme switching and bundled fonts were verified in Expo Web. Native rendering uses the existing palette fallback and outline icon library with a translucent surface.
 - Evidence: `outputs/ui_qa/pastel-before-*.png`, `outputs/ui_qa/pastel-after-*.png`, and the pre-change tracked patch and untracked source archive in the same directory. Inter Variable (SIL OFL) and Meteocons Filled (MIT) licenses accompany the bundled assets.
+
+## Forecast dependencies in the CI test image — 2026-12-10
+
+- Related work: PR #39 for the time-series and Weather Life features. No workbook assignment or status change.
+- CI evidence: job `149267446171` passed lint and Compose validation. Offline test collection stopped because the image could not import `fastapi` and `lightgbm`.
+- Changes: the Docker test target installs the hash-locked forecast test dependencies and the OpenMP runtime used by Linux LightGBM. It also copies the API package into the test context. The Airflow runtime target is unchanged.
+- Checks: `uv pip compile` resolved and locked binary distributions against the existing Python 3.10 runtime constraints. `git diff --check` passed. The forecast and dashboard tests use synthetic fixtures, and no training or warehouse changes are part of this fix.

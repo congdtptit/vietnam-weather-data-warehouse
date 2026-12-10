@@ -4,7 +4,10 @@
 !.dockerignore
 !requirements.txt
 !requirements-dev.txt
+!requirements-forecast-test.txt
 !pyproject.toml
+!api/
+!api/**
 !scripts/
 !scripts/*.py
 !dags/

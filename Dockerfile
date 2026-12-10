@@ -11,10 +11,17 @@ RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r /requirem
 
 # Test tools and synthetic fixtures never enter the runtime target.
 FROM runtime AS test
-COPY requirements-dev.txt /requirements-dev.txt
-RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r /requirements-dev.txt \
+USER root
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+USER airflow
+COPY requirements-dev.txt requirements-forecast-test.txt /
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes \
+    -r /requirements-dev.txt -r /requirements-forecast-test.txt \
     && pip check
 WORKDIR /workspace
+COPY api/ ./api/
 COPY scripts/ ./scripts/
 COPY dags/ ./dags/
 COPY sql/init_dwh_schema.sql ./sql/init_dwh_schema.sql
