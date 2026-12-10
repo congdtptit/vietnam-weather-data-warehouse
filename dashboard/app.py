@@ -1104,19 +1104,56 @@ def page_stations() -> None:
 # --- 8. Forecast and actual --------------------------------------------------------------------
 
 
-def page_forecast() -> None:
-    header(
-        "Dự báo và thực tế",
-        "Mô hình CART v1 dự báo mưa 24 giờ tới đúng đến đâu?",
-        "Slice",
-        basis=FORECAST_BASIS,
+def _model_label(row: pd.Series) -> str:
+    return f"{row['model_name']} ({row['model_version']}) · {row['algorithm']}"
+
+
+def _render_rain24h_detail(comp_df: pd.DataFrame, models_df: pd.DataFrame) -> None:
+    if comp_df.empty:
+        st.info("Chưa có dữ liệu dự báo RainNext24h (tập test) trong `fact_weather_prediction`.")
+        return
+
+    model_keys = list(zip(comp_df["model_name"], comp_df["model_version"]))
+    labels = {
+        (row["model_name"], row["model_version"]): _model_label(row)
+        for _, row in comp_df.iterrows()
+    }
+    selected_pair = st.selectbox(
+        "Chọn mô hình RainNext24h",
+        model_keys,
+        index=len(model_keys) - 1,
+        format_func=labels.get,
+        key="fc_model_select",
     )
+    model_name, model_version = selected_pair
+    meta_rows = models_df[
+        (models_df["model_name"] == model_name) & (models_df["model_version"] == model_version)
+    ]
+    meta = meta_rows.iloc[0] if not meta_rows.empty else None
+    comp_row = comp_df[
+        (comp_df["model_name"] == model_name) & (comp_df["model_version"] == model_version)
+    ].iloc[0]
+    official_threshold = round(float(comp_row["probability_threshold"]), 4)
+
+    note = (
+        meta["availability_note"]
+        if meta is not None and pd.notna(meta["availability_note"])
+        else ""
+    )
+    label_mm = (
+        num(meta["label_threshold_mm"], 1)
+        if meta is not None and pd.notna(meta["label_threshold_mm"])
+        else "1,0"
+    )
+    feature_ver = comp_row["feature_version"] if pd.notna(comp_row["feature_version"]) else "—"
     st.info(
-        "CART v1, ngưỡng xác suất 0,40 chọn trên validation 2024. Nhãn: tổng mưa 24 giờ tới "
-        "≥ 1 mm (Open-Meteo). Test 2025 được đánh giá đúng một lần; đây là thí nghiệm hồi "
-        "cứu trên số liệu tái phân tích. Cách đoán giữ nguyên (persistence) đạt F1 0,729."
+        f"**{model_name} ({model_version})** — thuật toán `{comp_row['algorithm']}`, "
+        f"bộ đặc trưng `{feature_ver}`, ngưỡng xác suất chính thức **{num(official_threshold, 2)}**. "
+        f"Nhãn: tổng mưa 24 giờ tới ≥ {label_mm} mm (Open-Meteo). "
+        f"Mốc cơ sở giữ nguyên (persistence) đạt F1 0,729." + (f" Ghi chú: {note}" if note else "")
     )
-    rows, sql = cached("prediction_rows")
+
+    rows, sql = cached("prediction_rows", model_name, model_version)
     codes = list(location_table()["location_code"])
     c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
     chosen = c1.multiselect(
@@ -1124,17 +1161,19 @@ def page_forecast() -> None:
     )
     season = c2.selectbox("Mùa", ["Cả năm", "Mùa mưa (5–10)", "Mùa khô (11–4)"], key="fc_season")
     months = c3.slider("Tháng", 1, 12, (1, 12), key="fc_months")
+    slider_options = dq.threshold_slider_options(official_threshold)
     threshold = c4.select_slider(
         "Ngưỡng xác suất",
-        options=[round(0.30 + 0.02 * i, 2) for i in range(21)],
-        value=0.40,
+        options=slider_options,
+        value=official_threshold,
         format_func=lambda v: num(v, 2),
-        key="fc_threshold",
+        key=f"fc_threshold_{model_name}_{model_version}",
     )
-    if threshold != 0.40:
+    is_official = abs(threshold - official_threshold) < 1e-9
+    if not is_official:
         st.warning(
-            f"Đang xem ngưỡng {num(threshold, 2)}: đây là phân tích thêm. Kết quả chính "
-            "thức là ngưỡng 0,40; ngưỡng ưu tiên Recall 0,36 được chọn trên validation."
+            f"Đang xem ngưỡng {num(threshold, 2)}: đây là phân tích độ nhạy thêm. "
+            f"Ngưỡng chính thức của mô hình này trong `dim_model` là {num(official_threshold, 2)}."
         )
     data = rows[rows["location_code"].isin(chosen) & rows["month"].between(*months)]
     if season != "Cả năm":
@@ -1273,9 +1312,8 @@ def page_forecast() -> None:
             "giờ Việt Nam)."
         )
     else:
-        official = threshold == 0.40
-        predicted = one["predicted_rain"] if official else one["rain_probability"] >= threshold
-        if official:
+        predicted = one["predicted_rain"] if is_official else one["rain_probability"] >= threshold
+        if is_official:
             outcome = one["outcome"].fillna("—")
         else:
             outcome = pd.Series(
@@ -1294,11 +1332,215 @@ def page_forecast() -> None:
                     "Xác suất mưa": one["rain_probability"].map(lambda v: num(v, 4)),
                     "Dự báo": predicted.map({True: "Có mưa", False: "Không mưa"}),
                     "Mưa thực tế 24 giờ tới (mm)": one["actual_rain_mm"].map(num),
-                    "Kết quả" if official else f"Kết quả (ngưỡng {num(threshold, 2)})": outcome,
+                    "Kết quả" if is_official else f"Kết quả (ngưỡng {num(threshold, 2)})": outcome,
                 }
             )
         )
     sql_box(sql)
+
+
+def _render_model_comparison(
+    comp_df: pd.DataFrame, sql_comp: str, models_df: pd.DataFrame, sql_models: str
+) -> None:
+    st.subheader("So sánh các mô hình RainNext24h trên tập test 2025")
+    if comp_df.empty:
+        st.info("Chưa có mô hình nào có dữ liệu dự báo trong `fact_weather_prediction`.")
+    else:
+        enriched = dq.model_comparison_metrics(comp_df)
+        enriched["label"] = enriched.apply(
+            lambda r: f"{r['model_name']} ({r['model_version']})", axis=1
+        )
+        fig = go.Figure()
+        for metric_col, label, color in [
+            ("precision", "Precision", RAIN),
+            ("recall", "Recall", ACTUAL),
+            ("f1", "F1", PREDICTED),
+        ]:
+            fig.add_trace(
+                go.Bar(
+                    name=label,
+                    x=enriched["label"],
+                    y=enriched[metric_col],
+                    marker_color=color,
+                    texttemplate="%{y:,.3f}",
+                    textposition="outside",
+                )
+            )
+        fig.add_hline(
+            y=0.729,
+            line_dash="dot",
+            line_color="#64748B",
+            annotation_text="Mốc giữ nguyên (Persistence F1 = 0,729)",
+            annotation_position="top left",
+        )
+        fig.update_layout(barmode="group")
+        fig.update_yaxes(range=[0, 1.05])
+        show(style(fig, "So sánh Precision, Recall và F1 giữa các mô hình", height=380))
+        table(
+            pd.DataFrame(
+                {
+                    "Mô hình": enriched["label"],
+                    "Thuật toán": enriched["algorithm"],
+                    "Bộ đặc trưng": enriched["feature_version"],
+                    "Ngưỡng": enriched["probability_threshold"].map(lambda v: num(v, 2)),
+                    "Số dự báo": enriched["n"].map(lambda v: num(v, 0)),
+                    "Accuracy": enriched["accuracy"].map(lambda v: num(v, 3)),
+                    "Precision": enriched["precision"].map(lambda v: num(v, 3)),
+                    "Recall": enriched["recall"].map(lambda v: num(v, 3)),
+                    "F1": enriched["f1"].map(lambda v: num(v, 3)),
+                }
+            )
+        )
+
+    st.subheader("Danh mục toàn bộ mô hình đã đăng ký trong `dim_model`")
+    if models_df.empty:
+        st.info("Chưa có bản ghi nào trong `dim_model`.")
+    else:
+        table(
+            pd.DataFrame(
+                {
+                    "Mô hình": models_df["model_name"],
+                    "Phiên bản": models_df["model_version"],
+                    "Thuật toán": models_df["algorithm"],
+                    "Bộ đặc trưng": models_df["feature_version"],
+                    "Horizon (giờ)": models_df["horizon_hours"].map(lambda v: num(v, 0)),
+                    "Ngưỡng XS": models_df["probability_threshold"].map(lambda v: num(v, 2)),
+                    "Val F1": models_df["validation_f1"].map(lambda v: num(v, 3)),
+                    "Test F1": models_df["test_f1"].map(lambda v: num(v, 3)),
+                    "Ghi chú": models_df["availability_note"],
+                }
+            )
+        )
+    sql_box(sql_comp, sql_models)
+
+
+def _render_hourly_forecast() -> None:
+    st.subheader("Đánh giá dự báo chuỗi thời gian 24 giờ theo horizon (h = 1..24 giờ)")
+    codes = list(location_table()["location_code"])
+    chosen = st.multiselect(
+        "Điểm nghiên cứu",
+        codes,
+        default=codes,
+        format_func=names().get,
+        key="fc_hourly_locations",
+    )
+    if not chosen:
+        st.info("Hãy chọn ít nhất một điểm nghiên cứu.")
+        return
+    hourly_df, sql_hourly = cached("hourly_forecast_by_horizon", tuple(sorted(chosen)))
+    if hourly_df.empty:
+        st.info(
+            "Chưa có dữ liệu trong `vw_hourly_forecast_vs_actual`. "
+            "Chạy `python scripts/load_hourly_forecasts.py` để nạp dự báo chuỗi thời gian 24 giờ vào DW."
+        )
+        sql_box(sql_hourly)
+        return
+
+    hourly_df = dq.hourly_horizon_metrics(hourly_df)
+    model_pairs = list(dict.fromkeys(zip(hourly_df["model_name"], hourly_df["model_version"])))
+    selected = st.selectbox(
+        "Mô hình chuỗi thời gian",
+        model_pairs,
+        format_func=lambda p: f"{p[0]} ({p[1]})",
+        key="fc_hourly_model",
+    )
+    sub = hourly_df[
+        (hourly_df["model_name"] == selected[0]) & (hourly_df["model_version"] == selected[1])
+    ].sort_values("horizon_hours")
+
+    cards = st.columns(5)
+    cards[0].metric("MAE nhiệt độ TB (1–24h)", num(sub["temp_mae_c"].mean(), 2, "°C"))
+    cards[1].metric("RMSE nhiệt độ TB (1–24h)", num(sub["temp_rmse_c"].mean(), 2, "°C"))
+    cards[2].metric("MAE độ ẩm TB (1–24h)", num(sub["humidity_mae_pct"].mean(), 2, "%"))
+    cards[3].metric("MAE lượng mưa TB (1–24h)", num(sub["precip_mae_mm"].mean(), 3, "mm"))
+    cards[4].metric("F1 mưa theo giờ TB", num(sub["rain_f1"].mean(), 3))
+
+    left, right = st.columns([1, 1])
+    fig_err = go.Figure(
+        [
+            go.Scatter(
+                name="MAE nhiệt độ (°C)",
+                x=sub["horizon_hours"],
+                y=sub["temp_mae_c"],
+                mode="lines+markers",
+                line=dict(color=TEMP, width=2),
+            ),
+            go.Scatter(
+                name="RMSE nhiệt độ (°C)",
+                x=sub["horizon_hours"],
+                y=sub["temp_rmse_c"],
+                mode="lines+markers",
+                line=dict(color=ACTUAL, width=2, dash="dot"),
+            ),
+        ]
+    )
+    fig_err.update_xaxes(title="Horizon dự báo (giờ)", dtick=3)
+    fig_err.update_yaxes(title="Sai số (°C)")
+    with left:
+        show(style(fig_err, "Sai số dự báo nhiệt độ theo horizon 1–24h", height=360))
+
+    fig_rain = go.Figure(
+        [
+            go.Scatter(
+                name="F1 mưa theo giờ",
+                x=sub["horizon_hours"],
+                y=sub["rain_f1"],
+                mode="lines+markers",
+                line=dict(color=PREDICTED, width=2),
+            ),
+            go.Scatter(
+                name="Recall mưa theo giờ",
+                x=sub["horizon_hours"],
+                y=sub["rain_recall"],
+                mode="lines+markers",
+                line=dict(color=RAIN, width=2, dash="dot"),
+            ),
+        ]
+    )
+    fig_rain.update_xaxes(title="Horizon dự báo (giờ)", dtick=3)
+    fig_rain.update_yaxes(range=[0, 1], title="Chỉ số")
+    with right:
+        show(style(fig_rain, "F1 và Recall mưa theo giờ theo horizon 1–24h", height=360))
+
+    table(
+        pd.DataFrame(
+            {
+                "Horizon (h)": sub["horizon_hours"].map(lambda v: num(v, 0)),
+                "Số mẫu": sub["n_temp"].map(lambda v: num(v, 0)),
+                "MAE nhiệt độ (°C)": sub["temp_mae_c"].map(lambda v: num(v, 2)),
+                "RMSE nhiệt độ (°C)": sub["temp_rmse_c"].map(lambda v: num(v, 2)),
+                "MAE độ ẩm (%)": sub["humidity_mae_pct"].map(lambda v: num(v, 2)),
+                "MAE mưa (mm)": sub["precip_mae_mm"].map(lambda v: num(v, 3)),
+                "F1 mưa": sub["rain_f1"].map(lambda v: num(v, 3)),
+            }
+        )
+    )
+    sql_box(sql_hourly)
+
+
+def page_forecast() -> None:
+    header(
+        "Dự báo và thực tế",
+        "Các mô hình dự báo mưa 24 giờ tới và chuỗi thời gian hoạt động đúng đến đâu?",
+        "Slice",
+        basis=FORECAST_BASIS,
+    )
+    comp_df, sql_comp = cached("prediction_model_comparison")
+    models_df, sql_models = cached("registered_models")
+
+    tab_detail, tab_compare, tab_hourly = st.tabs(
+        [
+            "Chi tiết mô hình RainNext24h",
+            "So sánh các mô hình",
+            "Chuỗi thời gian 24 giờ (1–24h)",
+        ]
+    )
+    with tab_detail:
+        _render_rain24h_detail(comp_df, models_df)
+    with tab_compare:
+        _render_model_comparison(comp_df, sql_comp, models_df, sql_models)
+    with tab_hourly:
+        _render_hourly_forecast()
 
 
 # --- 9. OLAP cubes -----------------------------------------------------------------------------

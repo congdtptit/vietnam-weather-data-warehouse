@@ -301,17 +301,103 @@ def station_rows(conn, years: tuple[int, int]) -> tuple[pd.DataFrame, str]:
     return run(conn, sql, {"year_from": years[0], "year_to": years[1]})
 
 
-def prediction_rows(conn) -> tuple[pd.DataFrame, str]:
+def registered_models(conn) -> tuple[pd.DataFrame, str]:
     sql = """
+        SELECT model_key, model_name, model_version, algorithm, label_version, feature_version,
+               label_threshold_mm, probability_threshold, horizon_hours,
+               validation_f1, test_precision, test_recall, test_f1, availability_note
+        FROM dim_model
+        ORDER BY model_key
+    """
+    return run(conn, sql)
+
+
+def prediction_rows(
+    conn, model_name: str | None = None, model_version: str | None = None
+) -> tuple[pd.DataFrame, str]:
+    clauses = ["evaluation_split = 'test'"]
+    params: dict[str, Any] = {}
+    if model_name is not None:
+        clauses.append("model_name = %(model_name)s")
+        params["model_name"] = model_name
+    if model_version is not None:
+        clauses.append("model_version = %(model_version)s")
+        params["model_version"] = model_version
+    where = " AND ".join(clauses)
+    sql = f"""
         SELECT model_name, model_version, evaluation_split, location_code, location_name,
                origin_local, extract(MONTH FROM origin_local)::INT AS month,
                rain_probability, probability_threshold, predicted_rain,
                actual_valid_hours, actual_rain_mm, actual_rain, outcome
         FROM vw_prediction_vs_actual
-        WHERE evaluation_split = 'test'
+        WHERE {where}
         ORDER BY origin_local, location_code
     """
+    return run(conn, sql, params or None)
+
+
+def prediction_model_comparison(conn) -> tuple[pd.DataFrame, str]:
+    sql = """
+        SELECT v.model_name, v.model_version, m.algorithm, m.feature_version,
+               m.probability_threshold,
+               count(*) FILTER (WHERE v.actual_rain IS NOT NULL)::INT AS n,
+               count(*) FILTER (WHERE v.outcome = 'TP')::INT AS tp,
+               count(*) FILTER (WHERE v.outcome = 'FP')::INT AS fp,
+               count(*) FILTER (WHERE v.outcome = 'TN')::INT AS tn,
+               count(*) FILTER (WHERE v.outcome = 'FN')::INT AS fn,
+               avg(v.rain_probability) FILTER (WHERE v.actual_rain IS NOT NULL) AS mean_prob
+        FROM vw_prediction_vs_actual v
+        JOIN dim_model m
+          ON m.model_name = v.model_name AND m.model_version = v.model_version
+        WHERE v.evaluation_split = 'test'
+        GROUP BY v.model_name, v.model_version, m.algorithm, m.feature_version,
+                 m.probability_threshold, m.model_key
+        ORDER BY m.model_key
+    """
     return run(conn, sql)
+
+
+def hourly_forecast_by_horizon(
+    conn, location_codes: tuple[str, ...] | None = None
+) -> tuple[pd.DataFrame, str]:
+    """Horizon-level metrics from vw_hourly_forecast_vs_actual when 07_hourly_forecast.sql is
+    applied; returns an empty DataFrame if the optional view does not exist."""
+    check_sql = "SELECT to_regclass('public.vw_hourly_forecast_vs_actual') AS rel"
+    check_df, _ = run(conn, check_sql)
+    if check_df.empty or check_df["rel"].iloc[0] is None:
+        return pd.DataFrame(), check_sql
+
+    clauses = ["forecast_mode = 'retrospective'"]
+    params: dict[str, Any] = {}
+    if location_codes:
+        clauses.append("location_code = ANY(%(locations)s)")
+        params["locations"] = list(location_codes)
+    where = " AND ".join(clauses)
+    sql = f"""
+        SELECT model_name, model_version, horizon_hours,
+               count(*) FILTER (WHERE temperature_error_c IS NOT NULL)::INT AS n_temp,
+               avg(abs(temperature_error_c)) AS temp_mae_c,
+               sqrt(avg(power(temperature_error_c, 2))) AS temp_rmse_c,
+               avg(abs(humidity_error_percent)) AS humidity_mae_pct,
+               avg(abs(precipitation_mm_pred - precipitation_mm_actual)) AS precip_mae_mm,
+               count(*) FILTER (
+                   WHERE actual_rain_hour = TRUE AND rain_probability >= 0.5
+               )::INT AS rain_tp,
+               count(*) FILTER (
+                   WHERE actual_rain_hour = FALSE AND rain_probability >= 0.5
+               )::INT AS rain_fp,
+               count(*) FILTER (
+                   WHERE actual_rain_hour = FALSE AND rain_probability < 0.5
+               )::INT AS rain_tn,
+               count(*) FILTER (
+                   WHERE actual_rain_hour = TRUE AND rain_probability < 0.5
+               )::INT AS rain_fn
+        FROM vw_hourly_forecast_vs_actual
+        WHERE {where}
+        GROUP BY model_name, model_version, horizon_hours
+        ORDER BY model_name, model_version, horizon_hours
+    """
+    return run(conn, sql, params or None)
 
 
 def cube_sizes(conn) -> tuple[pd.DataFrame, str]:
@@ -535,6 +621,56 @@ def metrics_by(df: pd.DataFrame, key: str, threshold: float | None = None) -> pd
         counts = classification_counts(group, threshold)
         rows.append({key: value, **counts, **classification_metrics(counts)})
     return pd.DataFrame(rows)
+
+
+def model_comparison_metrics(df: pd.DataFrame) -> pd.DataFrame:
+    """Enrich per-model TP/FP/TN/FN rows from prediction_model_comparison with derived metrics."""
+    if df.empty:
+        return df.copy()
+    enriched = []
+    for _, row in df.iterrows():
+        counts = {
+            "tp": int(row["tp"]),
+            "fp": int(row["fp"]),
+            "tn": int(row["tn"]),
+            "fn": int(row["fn"]),
+        }
+        enriched.append({**row.to_dict(), **classification_metrics(counts)})
+    return pd.DataFrame(enriched)
+
+
+def hourly_horizon_metrics(df: pd.DataFrame) -> pd.DataFrame:
+    """Add per-horizon rain Precision, Recall, and F1 from rain_tp/fp/tn/fn counts."""
+    if df.empty:
+        return df.copy()
+    enriched = []
+    for _, row in df.iterrows():
+        counts = {
+            "tp": int(row["rain_tp"]),
+            "fp": int(row["rain_fp"]),
+            "tn": int(row["rain_tn"]),
+            "fn": int(row["rain_fn"]),
+        }
+        m = classification_metrics(counts)
+        enriched.append(
+            {
+                **row.to_dict(),
+                "rain_precision": m["precision"],
+                "rain_recall": m["recall"],
+                "rain_f1": m["f1"],
+            }
+        )
+    return pd.DataFrame(enriched)
+
+
+def threshold_slider_options(official_threshold: float) -> list[float]:
+    """Build a sorted list of probability thresholds [0.20..0.70] that always includes the
+    selected model's official threshold so the slider can default to it exactly."""
+    base = [round(0.20 + 0.02 * i, 2) for i in range(26)]
+    official = round(float(official_threshold), 4)
+    if all(abs(v - official) >= 1e-6 for v in base):
+        base.append(official)
+    return sorted(base)
 
 
 def season_of_month(month: int) -> str:

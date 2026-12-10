@@ -285,3 +285,79 @@ def test_run_and_olap_return_the_sql_that_was_sent():
 def test_timed_query_only_accepts_the_view_or_the_cube():
     with pytest.raises(KeyError):
         dq.timed_monthly_query(_FakeConnection(), "fact_weather_observation; --", "x", "y", 1)
+
+
+def test_model_comparison_metrics_and_threshold_options():
+    comp = pd.DataFrame(
+        [
+            {
+                "model_name": "cart_rain_next24h",
+                "model_version": "v1",
+                "algorithm": "DecisionTreeClassifier",
+                "feature_version": "v1",
+                "probability_threshold": 0.40,
+                "n": 100,
+                "tp": 40,
+                "fp": 10,
+                "tn": 40,
+                "fn": 10,
+                "mean_prob": 0.45,
+            },
+            {
+                "model_name": "lgbm_rain_next24h",
+                "model_version": "v1",
+                "algorithm": "LGBMClassifier",
+                "feature_version": "ts_v1",
+                "probability_threshold": 0.43,
+                "n": 100,
+                "tp": 44,
+                "fp": 8,
+                "tn": 42,
+                "fn": 6,
+                "mean_prob": 0.46,
+            },
+        ]
+    )
+    out = dq.model_comparison_metrics(comp).set_index("model_name")
+    assert out.loc["cart_rain_next24h", "f1"] == pytest.approx(0.8)
+    assert out.loc["lgbm_rain_next24h", "recall"] == pytest.approx(44 / 50)
+    assert dq.model_comparison_metrics(pd.DataFrame()).empty
+
+    opts = dq.threshold_slider_options(0.43)
+    assert 0.43 in opts and opts == sorted(opts)
+    assert 0.40 in dq.threshold_slider_options(0.40)
+
+
+def test_hourly_horizon_metrics_computes_rain_f1():
+    df = pd.DataFrame(
+        [
+            {
+                "model_name": "hourly_ts_24h",
+                "model_version": "v1",
+                "horizon_hours": 1,
+                "n_temp": 100,
+                "temp_mae_c": 0.5,
+                "temp_rmse_c": 0.7,
+                "humidity_mae_pct": 2.0,
+                "precip_mae_mm": 0.1,
+                "rain_tp": 20,
+                "rain_fp": 5,
+                "rain_tn": 70,
+                "rain_fn": 5,
+            }
+        ]
+    )
+    out = dq.hourly_horizon_metrics(df)
+    assert out.loc[0, "rain_f1"] == pytest.approx(0.8)
+    assert out.loc[0, "rain_precision"] == pytest.approx(0.8)
+    assert out.loc[0, "rain_recall"] == pytest.approx(0.8)
+    assert dq.hourly_horizon_metrics(pd.DataFrame()).empty
+
+
+def test_prediction_rows_filters_by_model_when_requested():
+    conn = _FakeConnection()
+    _, sql_all = dq.prediction_rows(conn)
+    assert "model_name =" not in sql_all
+    _, sql_one = dq.prediction_rows(conn, "lgbm_rain_next24h", "v1")
+    assert "model_name = %(model_name)s" in sql_one
+    assert "model_version = %(model_version)s" in sql_one

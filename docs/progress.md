@@ -1553,3 +1553,21 @@ Proposed order: fix init/ingestion failure status with failure tests → resolve
   - React Native app was verified via `tsc --noEmit` static typecheck and Expo Metro dev server started on `http://localhost:8081` (after adding `react-dom`, `react-native-web`, `@expo/metro-runtime`, `expo-asset`, `expo-font` via `npx expo install` and FastAPI running on port `8001` because port `8000` was in use); automated Chrome inspection could not attach because Chrome remote debugging (`DevToolsActivePort`) is not enabled on this host.
   - Full existing Docker integration suite (`make check`) was not rerun; `requirements.in` / Airflow Docker image was not modified (LightGBM/FastAPI ran in local Python 3.12 runtime).
   - Local `weather_dwh` did not yet have `mv_obs_monthly` (`sql/06_olap_cubes.sql`), so `api/services/dw_analytics.py` automatically falls back to `vw_obs_monthly` until `06_olap_cubes.sql` is applied.
+
+
+## Multi-model and 24-hour time-series support in the web dashboard — 2026-12-09
+
+- Related work: user-requested update to the Streamlit web dashboard (`dashboard/app.py`) after adding `LightGBM_TimeSeries` v1 (`fact_weather_prediction`) and `LightGBM_Hourly_24h` v1 (`fact_weather_forecast_hourly`) alongside `CART v1`. No workbook task status was modified.
+- Changes:
+  - `scripts/dashboard_queries.py`: added `registered_models(conn)` (`dim_model`), optional `(model_name, model_version)` filtering on `prediction_rows(...)` (backward-compatible default returns all rows), `prediction_model_comparison(conn)` + `model_comparison_metrics(df)`, `hourly_forecast_by_horizon(conn, location_codes)` + `hourly_horizon_metrics(df)` (gracefully returns empty DataFrame when optional `vw_hourly_forecast_vs_actual` is not present), and `threshold_slider_options(official_threshold)`.
+  - `dashboard/app.py`: refactored Page 8 (`page_forecast`, "Dự báo và thực tế") into 3 tabs:
+    1. **Chi tiết mô hình RainNext24h**: adds a model selector so multiple models in `fact_weather_prediction` are never mixed, displays model metadata dynamically from `dim_model`, and anchors the threshold slider and sensitivity warning to the selected model's official `probability_threshold`.
+    2. **So sánh các mô hình**: side-by-side Precision/Recall/F1 grouped bar chart (with Persistence F1 = 0.729 reference), comparison metrics table, and full `dim_model` registry table.
+    3. **Chuỗi thời gian 24 giờ (1–24h)**: reads `vw_hourly_forecast_vs_actual` by horizon `h = 1..24h` (Temperature MAE/RMSE, Humidity MAE, Precipitation MAE, Hourly Rain F1/Recall) with location filter and model selector.
+  - `tests/test_dashboard_queries.py`: added 3 unit tests covering `model_comparison_metrics`, `threshold_slider_options`, `hourly_horizon_metrics`, and `prediction_rows` SQL filtering.
+- Checks:
+  - `python -m py_compile dashboard/app.py scripts/dashboard_queries.py tests/test_dashboard_queries.py`: passed (exit 0).
+  - `ruff check` and `ruff format --check` on `dashboard/app.py`, `scripts/dashboard_queries.py`, `tests/test_dashboard_queries.py`: passed (0 errors, 3 files formatted).
+  - `WEATHER_TESTING=1 python -m pytest tests/test_dashboard_queries.py -v` (Windows host Python 3.12, synthetic data, 5.61 s): 19 passed (including all 3 new tests), 1 failed (`test_boundary_key_matches_the_ingestion_script` due to `ModuleNotFoundError: No module named 'shapely'` on host Python; `shapely` is installed in the Docker test image).
+- Data scope & remaining limits:
+  - Unit tests used synthetic DataFrames and fake DB cursors only; live Streamlit UI rendering against PostgreSQL (`weather_dwh`) and the Docker `make test` / `make test-integration` suites were not run in this turn.
